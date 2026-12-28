@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, type Plugin } from 'vite'
+import { routinePhotos } from './src/alerts.ts'
 
-// 除标准部署入口外，再生成一份可用 file:// 打开的离线页面。
+// 两个离线入口各自携带默认屏别，复制到户外设备、改名后也能独立运行。
 function offlinePage(): Plugin {
   return {
     name: 'outdoor-offline-page',
@@ -16,13 +18,26 @@ function offlinePage(): Plugin {
         this.error('离线导出需要一个 HTML、一个脚本和一个样式表。')
       }
 
-      const script = scripts[0].code.replace(/<\/script/gi, '<\\/script')
+      let script = scripts[0].code.replace(/<\/script/gi, '<\\/script')
+      // 在线版按需加载图片，离线版只嵌入常态节目清单中已打码的文件。
+      for (const path of new Set(Object.values(routinePhotos).flat())) {
+        if (!script.includes(path)) this.error('离线页面未找到素材引用 ' + path)
+        const data = readFileSync(new URL(path, new URL('./public/', import.meta.url)))
+        script = script.replaceAll(path, 'data:image/webp;base64,' + data.toString('base64'))
+      }
       const style = css[0].source.toString().replace(/<\/style/gi, '<\\/style')
       const source = html.source.toString()
         .replace(/<script\b[^>]*\bsrc="[^"]+\.js"[^>]*><\/script>/, () => '<script type="module">' + script + '</script>')
         .replace(/<link\b[^>]*\bhref="[^"]+\.css"[^>]*>/, () => '<style>' + style + '</style>')
       if (!source.includes(script) || !source.includes(style)) this.error('离线资源未完整内嵌。')
       this.emitFile({ type: 'asset', fileName: 'offline.html', source })
+      for (const screen of ['personnel', 'traffic']) {
+        const page = source.replace(/(<meta name="outdoor-screen" content=")[^"]*"/, '$1' + screen + '"')
+        if (!page.includes('<meta name="outdoor-screen" content="' + screen + '"')) {
+          this.error('离线页面缺少屏别配置')
+        }
+        this.emitFile({ type: 'asset', fileName: screen + '.html', source: page })
+      }
     },
   }
 }
