@@ -1,25 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { startFeed } from './feed'
-import { screens, selectScreen } from './alerts'
+import { backgroundUrl, selectScreen, wallTitle } from './alerts'
 import { useDisplay } from './useDisplay'
 import AlertPanel from './components/AlertPanel.vue'
 import DebugPanel from './components/DebugPanel.vue'
 
 const feedUrl = document.querySelector<HTMLMetaElement>('meta[name="outdoor-feed"]')?.content.trim()
-const screen = selectScreen(window.location.search, document.querySelector<HTMLMetaElement>('meta[name="outdoor-screen"]')?.content)
-const profile = screens[screen]
-const pageTitle = '江苏新构 · ' + profile.gate + ' · ' + profile.title
-document.title = pageTitle
+const terminal = document.querySelector<HTMLMetaElement>('meta[name="outdoor-screen"]')?.content
+const screen = selectScreen(window.location.search, terminal)
+document.title = wallTitle
 let storage: Storage | undefined
 try { storage = window.localStorage } catch { /* 设备禁止本地存储时按本次运行计数。 */ }
-const { previews, counts, active, wakeAt, period, tick, paused, step, togglePause, api,
-  confirmShown, simulate, endSimulation, simCount } = useDisplay(Date.now, storage, screen)
+const { active, page, wakeAt, tick, api, confirmShown, simulate, endSimulation } = useDisplay(Date.now, storage, screen)
 const debug = ref(false)
 const visible = ref(!document.hidden)
-const metrics = computed(() => active.value?.simulated
-  ? { today: counts.value.today + simCount.value, week: counts.value.week + simCount.value }
-  : counts.value)
 let stopFeed: (() => void) | undefined
 
 function fullscreen() {
@@ -32,9 +27,6 @@ function handleKey(e: KeyboardEvent) {
   if (e.key === 'F8') debug.value = !debug.value
   else if (debug.value && e.key === 'Escape') debug.value = false
   else if (debug.value) return
-  else if (e.key === 'ArrowLeft') step(-1)
-  else if (e.key === 'ArrowRight') step()
-  else if (e.key === ' ') togglePause()
   else if (e.key.toLowerCase() === 'f') fullscreen()
   else return
   e.preventDefault()
@@ -57,7 +49,7 @@ watch([() => active.value?.id, () => active.value?.simulated, visible], ([id, si
   cleanup(() => window.cancelAnimationFrame(frame))
 }, { flush: 'post' })
 
-// 只在换片或北京时间零点唤醒。标签页恢复可见时重新校时。
+// 只在插播结束或北京时间零点唤醒。标签页恢复可见时重新校时。
 watch(wakeAt, (deadline, _, cleanup) => {
   let timer: number
   function schedule() {
@@ -86,11 +78,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main id="screen" :aria-label="pageTitle" :data-screen="screen" :data-paused="paused"
-    :data-mode="active ? (active.simulated ? 'simulation' : 'alert') : 'routine'">
-    <AlertPanel :title="profile.title" :items="previews" :counts="metrics" :paused="paused" :period="period" @fullscreen="fullscreen" />
+  <main id="screen" :aria-label="wallTitle" :data-screen="screen" :data-page="page"
+    :data-mode="active ? (active.simulated ? 'simulation' : 'alert') : 'standby'">
+    <img class="screen-backdrop" :src="backgroundUrl" alt="" aria-hidden="true" draggable="false"/>
+    <AlertPanel :item="active" @fullscreen="fullscreen" />
     <DebugPanel v-if="debug" :screen="screen" :active="active" @close="debug = false"
-      @simulate="(type, area) => { simulate(type, area); debug = false }"
+      @simulate="(type, area, photo) => { simulate(type, area, photo); debug = false }"
       @end="endSimulation(); debug = false" />
   </main>
 </template>

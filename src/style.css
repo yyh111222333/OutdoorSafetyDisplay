@@ -1,59 +1,49 @@
 :root {
   font-family: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;
-  background: #041123;
+  background: #051323;
   color: #ecf8ff;
   user-select: none;
 }
 * { box-sizing: border-box; }
 html, body, #app, #screen { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-#screen { display: grid; place-items: center; }
+#screen { display: grid; place-items: center; position: relative; background: #051323; }
+.screen-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .12;
+  pointer-events: none;
+}
 .wall {
-  --rail-motion: .56s cubic-bezier(.28, .05, .16, 1);
+  position: relative;
   display: block;
-  width: min(100vw, 192vh);
-  height: min(100vh, 61vw);
+  width: min(100vw, 177.777778vh);
+  height: min(100vh, 56.25vw);
   font-variant-numeric: tabular-nums;
 }
-.capture, .media, .capture img, .media img, .capture video {
-  display: block;
+.capture, .capture img, .capture video, .detections {
   position: absolute;
   inset: 0;
   height: 100%;
   width: 100%;
-  object-fit: cover;
-  object-position: 50% 50%;
+  object-fit: contain;
+}
+.capture {
+  overflow: hidden;
+  background: #0d2137;
 }
 .capture video { opacity: 0; }
 .capture video.playing { opacity: 1; }
-/* 内层在 SVG 坐标系内换位，外层只处理新入场和离场的行。 */
-.rail-row { transition: transform var(--rail-motion); }
-.rail-row text { transition: fill .36s ease; }
-.rail-row use, .scene-frame { transition: stroke .38s ease, stroke-opacity .38s ease; }
-.rail-focus { transition: opacity .4s ease; }
-.rail-up-enter-active, .rail-down-leave-active { --edge: var(--row-height); }
-.rail-down-enter-active, .rail-up-leave-active { --edge: calc(-1 * var(--row-height)); }
-.rail-up-enter-active, .rail-down-enter-active { animation: rail-in var(--rail-motion); }
-.rail-up-leave-active, .rail-down-leave-active { animation: rail-out var(--rail-motion); }
-@keyframes rail-in { from { transform: translateY(var(--edge)); opacity: .25; } }
-@keyframes rail-out { to { transform: translateY(var(--edge)); opacity: .25; } }
-.rail-swap-enter-active, .detail-enter-active { transition: opacity .3s ease .1s, transform .38s ease-out .1s; }
-.rail-swap-leave-active, .detail-leave-active { transition: opacity .18s ease, transform .18s ease; }
-.rail-swap-enter-from, .detail-enter-from { opacity: 0; transform: translateY(9px); }
-.rail-swap-leave-to, .detail-leave-to { opacity: 0; transform: translateY(-6px); }
-.scene-leave-active { z-index: 1; transition: opacity .4s ease; }
-/* 切入插播时立即撤下旧照片，避免现场事件信息短暂叠在历史案例上。 */
-#screen:not([data-mode="routine"]) .capture.routine.scene-leave-active { display: none; }
-.capture video { transition: opacity .35s ease; }
-.scene-leave-to { opacity: 0; }
-.copy-leave-active { transition: opacity .23s ease-in,transform .23s ease-in; }
-.copy-enter-active { transition: opacity .42s ease-out .20s,transform .45s ease-out .20s; }
-.copy-leave-to { opacity: 0; transform: translateY(-6px); }
-.copy-enter-from { opacity: 0; transform: translateY(9px); }
+
+/* 插播快速切入，结束后平滑回到待机页。 */
+.slide { animation: arrive .52s ease-out; }
+#screen[data-page="alert"] .slide { animation-duration: .18s; }
+@keyframes arrive { from { opacity: .25; } }
 .run { transform-box: fill-box; transform-origin: left; animation: play var(--duration) linear both; }
-[data-paused=true] .run { animation-play-state: paused; }
 @keyframes play { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
-  *:not(.run) { animation: none !important; }
-  .run { animation-timing-function: steps(15, end); }
+  .slide { animation: none; }
+  .run { animation-timing-function: steps(10, end); }
 }

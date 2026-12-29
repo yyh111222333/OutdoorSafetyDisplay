@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef } from 'vue'
-import { acceptsEvent, kinds, screens, type Alert, type AlertType, type ScreenId } from '../alerts'
+import { gates, kinds, debugPhotos, type Alert, type AlertType, type ScreenId } from '../alerts'
 import { ALERT_DURATION } from '../useDisplay'
 
 const props = defineProps<{ active?: Alert; screen: ScreenId }>()
-defineEmits<{ close: []; simulate: [type: AlertType, area: string]; end: [] }>()
-const profile = screens[props.screen]
-const options = (Object.keys(kinds) as AlertType[]).filter(type => acceptsEvent(props.screen, { type }))
-const type = ref<AlertType>(profile.topics[0])
+defineEmits<{ close: []; simulate: [type: AlertType, area: string, photo?: string]; end: [] }>()
+const options = Object.keys(kinds) as AlertType[]
+const type = ref<AlertType>('reflective')
 const area = ref(kinds[type.value].area)
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
 onMounted(() => trigger.value?.focus())
@@ -16,10 +15,10 @@ onMounted(() => trigger.value?.focus())
 <template>
   <section class="debug-panel" role="dialog" aria-labelledby="debug-title">
     <header>
-      <h2 id="debug-title">{{ profile.gate }} · 插播调试</h2>
+      <h2 id="debug-title">{{ gates[props.screen] }} · 插播调试</h2>
       <button type="button" class="hide" @click="$emit('close')">收起 <kbd>F8</kbd></button>
     </header>
-    <form @submit.prevent="$emit('simulate', type, area)">
+    <form @submit.prevent="$emit('simulate', type, area, debugPhotos[type])">
       <label>事件类型
         <select v-model="type" @change="area = kinds[type].area">
           <option v-for="key in options" :key="key" :value="key">{{ kinds[key].label }}</option>
@@ -30,7 +29,7 @@ onMounted(() => trigger.value?.focus())
       </label>
       <p aria-live="polite">
         <template v-if="active && !active.simulated">现场事件正在展示，暂时无法调试。</template>
-        <template v-else>插播 {{ ALERT_DURATION / 1000 }} 秒后恢复轮播。可按 F8 打开面板提前结束，调试不计入正式统计。</template>
+        <template v-else>{{ debugPhotos[type] ? '使用已打码的同类样图预览。' : '该类型暂无样图，仅显示左栏信息。' }}插播 {{ ALERT_DURATION / 1000 }} 秒后返回待机页。调试不计入正式统计。</template>
       </p>
       <div class="actions">
         <button ref="trigger" type="submit" class="primary" :disabled="!!active && !active.simulated">触发插播</button>

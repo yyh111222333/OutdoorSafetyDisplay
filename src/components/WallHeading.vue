@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import mark from '../assets/mark.png?inline'
 import { captureDate, clockTime, dayOf } from '../time'
-defineProps<{ title: string }>()
+import { wallTitle } from '../alerts'
 const now = ref(Date.now())
 let timer: number
 onMounted(() => { timer = window.setInterval(() => { now.value = Date.now() }, 1000) })
@@ -49,8 +49,8 @@ onUnmounted(() => window.clearInterval(timer))
       <ellipse cx="960" cy="101" rx="315" ry="23" fill="url(#lightPool)"/>
       <path d="M803 96H1117L1108 102H812Z" fill="url(#rim)"/>
     </g>
-    <text id="wallTitle" x="963" y="69" font-size="46" letter-spacing="6" font-weight="700"
-      text-anchor="middle" fill="url(#titleLight)">{{ title }}</text>
+    <text id="wallTitle" x="962" y="65" font-size="46" letter-spacing="4" font-weight="700"
+      text-anchor="middle" fill="url(#titleLight)">{{ wallTitle }}</text>
     <image :href="mark" x="22" y="15" width="82" height="82"/>
     <text x="110" y="58" font-weight="700" font-size="30" letter-spacing="3">江苏新构</text>
     <text x="111" y="80" font-family="Arial,sans-serif" font-size="13" letter-spacing="1" font-weight="700" fill="#97b8d0">JIANGSU XINGOU</text>

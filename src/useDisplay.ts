@@ -1,20 +1,19 @@
 import { computed, ref, shallowRef } from 'vue'
 import {
-  acceptsEvent, defaultPlaylist, kinds, readAlert, readPlaylist,
-  type Alert, type AlertInput, type AlertType, type DisplayItem, type RoutineInput, type ScreenId,
+  acceptsEvent, kinds, readAlert,
+  type Alert, type AlertInput, type AlertType, type ScreenId,
 } from './alerts.ts'
 import { createDisplayLog, type DisplayStorage } from './displayLog.ts'
 import { dayOf, midnight } from './time.ts'
 
-export const DURATION = 15_000
 export const ALERT_DURATION = 15_000
-export const PREVIEW_SLOTS = 4
 export type PreviousCounts = number | Partial<Record<ScreenId, number>>
 
 export interface DisplayApi {
   readonly screen: ScreenId
-  setPlaylist(items: RoutineInput[]): void
-  loadSnapshot(events: AlertInput[], previousSixDays?: PreviousCounts, playlist?: RoutineInput[]): void
+  /** 兼容旧接入端，忽略传入的节目。 */
+  setPlaylist(items: unknown): void
+  loadSnapshot(events: AlertInput[], previousSixDays?: PreviousCounts, playlist?: unknown): void
   pushAlert(event: AlertInput): void
   resolve(id: string | number): void
 }
@@ -26,37 +25,14 @@ declare global {
 }
 
 export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen: ScreenId = 'personnel') {
-  const start = readTime()
-  const day = ref(dayOf(start))
+  const day = ref(dayOf(readTime()))
   const log = createDisplayLog(day.value, screen, storage)
-  const playlist = shallowRef(defaultPlaylist(screen))
-  const index = ref(0)
-  const held = ref(false)
   const active = shallowRef<Alert>()
   const queue = new Map<string, Alert>()
   const dismissed = new Set<string>()
-  const nextAt = ref(start + DURATION)
-  const period = ref(0)
-  let remaining = DURATION
-  const paused = computed(() => held.value && !active.value)
-  const wakeAt = computed(() => Math.min(midnight(day.value + 1), paused.value ? Infinity : nextAt.value))
-
-  // 进度条和换片计时同时开始。补图、快照刷新和暂停恢复都不重置进度。
-  function startPeriod(now: number) {
-    remaining = active.value ? ALERT_DURATION : DURATION
-    nextAt.value = now + remaining
-    period.value++
-  }
-
-  // 插播独占首格，其余格子预览即将恢复的常态节目，不提前曝光待播事件。
-  const previews = computed(() => {
-    const list = playlist.value
-    const items: DisplayItem[] = active.value ? [active.value] : []
-    const size = Math.min(PREVIEW_SLOTS - items.length, list.length)
-    for (let i = 0; i < size; i++) items.push(list[(index.value + i) % list.length])
-    return items
-  })
-  const current = computed(() => previews.value[0])
+  const page = computed(() => active.value ? 'alert' : 'standby')
+  const nextAt = ref(Infinity)
+  const wakeAt = computed(() => Math.min(midnight(day.value + 1), nextAt.value))
   const simCount = ref(0)
   let simId = 0
   let lastSimShown = ''
@@ -69,42 +45,12 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     simCount.value = 0
     dismissed.clear()
     queue.clear()
-    if (active.value) {
-      active.value = undefined
-      startPeriod(now)
-    }
-  }
-
-  function setPlaylist(inputs: RoutineInput[]) {
-    if (!Array.isArray(inputs)) return
-    const list = readPlaylist(inputs, screen)
-    if (!list.length) return
-    const keep = list.findIndex(slide => slide.id === playlist.value[index.value].id)
-    index.value = Math.max(0, keep)
-    if (!active.value && keep < 0) startPeriod(readTime())
-    playlist.value = list
-  }
-
-  function step(direction = 1) {
-    const now = readTime()
-    checkDay(now)
-    if (active.value) return
-    const size = playlist.value.length
-    index.value = (index.value + direction + size) % size
-    startPeriod(now)
-  }
-
-  function togglePause() {
-    tick()
-    if (active.value) return
-    held.value = !held.value
-    if (held.value) remaining = Math.max(0, nextAt.value - readTime())
-    else nextAt.value = readTime() + remaining
+    if (active.value) show(undefined, now)
   }
 
   function show(next: Alert | undefined, now: number) {
     active.value = next
-    startPeriod(now)
+    nextAt.value = next ? now + ALERT_DURATION : Infinity
   }
 
   function showNext(now: number) {
@@ -116,9 +62,7 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
   function tick() {
     const now = readTime()
     checkDay(now)
-    if (paused.value || now < nextAt.value) return
-    if (active.value) showNext(now)
-    else step()
+    if (now >= nextAt.value) showNext(now)
   }
 
   function dismiss(id: string, now: number) {
@@ -174,11 +118,10 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     if (item) receive(item, now)
   }
 
-  function loadSnapshot(inputs: AlertInput[], previousSixDays?: PreviousCounts, slides?: RoutineInput[]) {
+  function loadSnapshot(inputs: AlertInput[], previousSixDays?: PreviousCounts) {
     if (!Array.isArray(inputs)) return
     const now = readTime()
     checkDay(now)
-    if (slides) setPlaylist(slides)
     log.setPrevious(typeof previousSixDays === 'number' ? previousSixDays : previousSixDays?.[screen])
     const ids = new Set<string>()
     let restored = false
@@ -217,12 +160,12 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     return { screen, id, type: item.type, isViolation: item.isViolation, shownAt: new Date(now).toISOString() }
   }
 
-  function simulate(type: AlertType, area: string) {
+  function simulate(type: AlertType, area: string, photo?: string) {
     if (!acceptsEvent(screen, { type })) return
     const now = readTime()
     checkDay(now)
     const item = readAlert({
-      id: 'debug-' + ++simId, type, occurredAt: now, area: area.trim() || kinds[type].area,
+      id: 'debug-' + ++simId, type, occurredAt: now, area: area.trim() || kinds[type].area, maskedPhoto: photo,
       ...(type === 'speeding' && { speed: 36, limit: 20 }),
     }, now)
     if (item) receive({ ...item, simulated: true }, now)
@@ -232,7 +175,10 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     if (active.value?.simulated) showNext(readTime())
   }
 
-  const api: DisplayApi = Object.freeze({ screen, setPlaylist, loadSnapshot, pushAlert, resolve })
-  return { current, previews, active, counts, wakeAt, period, paused, tick, step, togglePause, api,
-    confirmShown, simulate, endSimulation, simCount }
+  const api: DisplayApi = Object.freeze({
+    screen, loadSnapshot, pushAlert, resolve,
+    // 旧版宿主可能在推送前调用该方法，保留入口以免中断后续事件。
+    setPlaylist() {},
+  })
+  return { active, counts, page, wakeAt, tick, api, confirmShown, simulate, endSimulation, simCount }
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, type Plugin } from 'vite'
-import { routinePhotos } from './src/alerts.ts'
+import { backgroundUrl, debugPhotos } from './src/alerts.ts'
 
 // 两个离线入口各自携带默认屏别，复制到户外设备、改名后也能独立运行。
 function offlinePage(): Plugin {
@@ -19,11 +19,12 @@ function offlinePage(): Plugin {
       }
 
       let script = scripts[0].code.replace(/<\/script/gi, '<\\/script')
-      // 在线版按需加载图片，离线版只嵌入常态节目清单中已打码的文件。
-      for (const path of new Set(Object.values(routinePhotos).flat())) {
+      // 在线版按需加载图片，离线版嵌入底图和 F8 调试样图。
+      for (const path of new Set([backgroundUrl, ...Object.values(debugPhotos)])) {
         if (!script.includes(path)) this.error('离线页面未找到素材引用 ' + path)
         const data = readFileSync(new URL(path, new URL('./public/', import.meta.url)))
-        script = script.replaceAll(path, 'data:image/webp;base64,' + data.toString('base64'))
+        const mime = path.endsWith('.png') ? 'image/png' : 'image/webp'
+        script = script.replaceAll(path, 'data:' + mime + ';base64,' + data.toString('base64'))
       }
       const style = css[0].source.toString().replace(/<\/style/gi, '<\\/style')
       const source = html.source.toString()
