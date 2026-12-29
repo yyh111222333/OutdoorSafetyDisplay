@@ -29,7 +29,7 @@ onMounted(() => trigger.value?.focus())
       </label>
       <p aria-live="polite">
         <template v-if="active && !active.simulated">现场事件正在展示，暂时无法调试。</template>
-        <template v-else>{{ debugPhotos[type] ? '使用已打码的同类样图预览。' : '该类型暂无样图，仅显示左栏信息。' }}插播 {{ ALERT_DURATION / 1000 }} 秒后返回待机页。调试不计入正式统计。</template>
+        <template v-else>{{ debugPhotos[type] ? '使用已打码的同类样图预览。' : '该类型暂无样图，仅显示左栏信息。' }}插播 {{ ALERT_DURATION / 1000 }} 秒后返回常态画面。调试不计入正式统计。</template>
       </p>
       <div class="actions">
         <button ref="trigger" type="submit" class="primary" :disabled="!!active && !active.simulated">触发插播</button>

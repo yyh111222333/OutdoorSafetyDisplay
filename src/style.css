@@ -37,11 +37,12 @@ html, body, #app, #screen { width: 100%; height: 100%; margin: 0; overflow: hidd
 .capture video { opacity: 0; }
 .capture video.playing { opacity: 1; }
 
-/* 插播快速切入，结束后平滑回到待机页。 */
+/* 宣传图直接翻页，只有进度线移动。 */
 .slide { animation: arrive .52s ease-out; }
 #screen[data-page="alert"] .slide { animation-duration: .18s; }
 @keyframes arrive { from { opacity: .25; } }
-.run { transform-box: fill-box; transform-origin: left; animation: play var(--duration) linear both; }
+.run { transform-box: fill-box; transform-origin: left; animation: play var(--duration) linear var(--offset, 0ms) both; }
+#screen[data-paused="true"] .run { animation-play-state: paused; }
 @keyframes play { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) {
   .slide { animation: none; }

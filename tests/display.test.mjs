@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { clipBounds } from '../src/clip.ts'
 import { debugPhotos, displayKey, kinds, reminderTip, selectScreen } from '../src/alerts.ts'
 import { captureDate, clockTime } from '../src/time.ts'
+import { readPosters } from '../scripts/posters.ts'
 import { useDisplay } from '../src/useDisplay.ts'
 import { startFeed } from '../src/feed.ts'
 
-function setup(start = '2026-12-21T13:30:00+08:00', storage, screen = 'personnel') {
+const slideCount = 14
+
+function setup(start = '2026-12-21T13:30:00+08:00', storage, screen = 'personnel', count = slideCount) {
   let now = Date.parse(start)
-  const display = useDisplay(() => now, storage, screen)
+  const display = useDisplay(() => now, storage, screen, false, count)
   return {
     ...display,
     advance(ms) { now += ms; display.tick() },
@@ -21,22 +26,67 @@ function setup(start = '2026-12-21T13:30:00+08:00', storage, screen = 'personnel
 
 const trafficScreen = storage => setup(undefined, storage, 'traffic')
 
-test('两个入口持续待机，无预警时只在北京时间零点更新日期', () => {
+test('两屏轮播同一套宣传图，每页 10 秒，整轮只展示一次品牌页', () => {
   assert.equal(selectScreen(''), 'personnel')
   assert.equal(selectScreen('?screen=traffic'), 'traffic')
   assert.equal(selectScreen('?screen=personnel', 'traffic'), 'personnel')
   assert.equal(selectScreen('?screen=bad', 'traffic'), 'traffic')
-  const a = setup(), b = trafficScreen()
-  for (const s of [a, b]) {
-    for (const ms of [0, 10000, 60000, 3_600_000, 86_400_000]) {
-      s.advance(ms)
+  for (const s of [setup(), trafficScreen()]) {
+    for (let round = 0; round < 2; round++) {
       assert.equal(s.page.value, 'standby')
-      assert.equal(s.active.value, undefined)
-      assert.equal(s.confirmShown('helmet'), undefined)
-      assert.deepEqual(s.counts.value, { today: 0, week: 0 })
+      s.advance(9999)
+      assert.equal(s.page.value, 'standby')
+      s.advance(1)
+      for (let i = 1; i <= slideCount; i++) {
+        assert.equal(s.page.value, 'poster')
+        assert.equal(s.number.value, i)
+        assert.equal(s.active.value, undefined)
+        assert.equal(s.confirmShown('helmet'), undefined)
+        assert.equal(s.wakeAt.value, Date.parse(s.stamp(10000)))
+        s.advance(10000)
+      }
     }
-    assert.equal(s.wakeAt.value, Date.parse('2026-12-23T00:00:00+08:00'))
+    assert.equal(s.page.value, 'standby')
+    assert.deepEqual(s.counts.value, { today: 0, week: 0 })
   }
+})
+
+test('按文件名自然排序，识别中英文和大小写扩展名，跳过隐藏文件、目录和非图片', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'outdoor-posters-'))
+  const files = ['10-禁烟.JPG', '2-安全帽.webp', '1-反光衣 #1.png', '15-增补.jpeg', '说明.txt', '.隐藏.jpg']
+  const nested = join(folder, '子目录.png')
+  mkdirSync(nested)
+  try {
+    assert.deepEqual(readPosters(folder), [])
+    for (const name of files) writeFileSync(join(folder, name), '')
+    const urls = readPosters(folder)
+    assert.ok(urls.every(url => /^\.\/posters\/[^?#]+\?v=\d+$/.test(url)))
+    assert.deepEqual(urls.map(url => decodeURIComponent(url.split('?')[0].split('/').pop())),
+      [files[2], files[1], files[0], files[3]])
+  } finally {
+    for (const name of files) unlinkSync(join(folder, name))
+    rmdirSync(nested)
+    rmdirSync(folder)
+  }
+})
+
+test('增补一张自动延长 10 秒，清空后保留品牌页和现场预警', () => {
+  const added = setup(undefined, undefined, 'personnel', slideCount + 1)
+  added.advance((slideCount + 1) * 10000)
+  assert.equal(added.number.value, slideCount + 1)
+  added.advance(9999)
+  assert.equal(added.page.value, 'poster')
+  added.advance(1)
+  assert.equal(added.page.value, 'standby')
+
+  const empty = setup(undefined, undefined, 'traffic', 0)
+  empty.advance(10000)
+  empty.selectPage(1)
+  assert.equal(empty.page.value, 'standby')
+  empty.api.pushAlert({ id: 'live', type: 'helmet' })
+  assert.equal(empty.page.value, 'alert')
+  empty.advance(15000)
+  assert.equal(empty.page.value, 'standby')
 })
 
 test('两屏共用人员和车辆预警。显式指定目标时遵守发布范围，回执按终端保存', () => {
@@ -51,13 +101,15 @@ test('两屏共用人员和车辆预警。显式指定目标时遵守发布范�
     s.api.pushAlert({ id: 'mismatch', type: 'helmet', screen: s === people ? 'traffic' : 'personnel' })
     assert.equal(s.page.value, 'standby')
     s.advance(20000)
-    assert.equal(s.page.value, 'standby')
+    assert.equal(s.number.value, 2)
+    assert.equal(s.page.value, 'poster')
     for (const type of ['illegal_parking', 'intrusion']) {
       s.api.pushAlert({ id: type, type })
       assert.equal(s.active.value.type, type)
       assert.equal(s.show().screen, s.api.screen)
       s.advance(15000)
-      assert.equal(s.page.value, 'standby')
+      assert.equal(s.number.value, 2)
+      assert.equal(s.page.value, 'poster')
     }
   }
   assert.deepEqual(people.counts.value, { today: 3, week: 6 })
@@ -79,9 +131,8 @@ test('消防事件默认两屏优先，指定屏别时只打断目标屏', () =>
   }
 })
 
-test('连续插播每条显示 15 秒，同一条补图不重置时间，清空队列后返回待机', () => {
+test('连续插播每条显示 15 秒，同一条补图不重置时间，队列结束后单机预览从原页断点继续', () => {
   const s = setup()
-  const midnight = s.wakeAt.value
   s.advance(16000)
   s.api.pushAlert({ id: 'a', type: 'helmet' })
   const end = Date.parse(s.stamp(15000))
@@ -96,9 +147,13 @@ test('连续插播每条显示 15 秒，同一条补图不重置时间，清空�
   assert.equal(s.id(), 'b')
   assert.equal(s.wakeAt.value, end + 15000)
   s.advance(15000)
-  assert.equal(s.page.value, 'standby')
+  assert.equal(s.page.value, 'poster')
   assert.equal(s.active.value, undefined)
-  assert.equal(s.wakeAt.value, midnight)
+  assert.equal(s.number.value, 1)
+  assert.equal(s.elapsed.value, 6000)
+  assert.equal(s.wakeAt.value, end + 19000)
+  s.advance(4000)
+  assert.equal(s.number.value, 2)
 })
 
 test('抓拍年月日和时分秒使用同一北京时间，跨年时同步进位', () => {
@@ -108,35 +163,77 @@ test('抓拍年月日和时分秒使用同一北京时间，跨年时同步进�
   assert.equal(stamp(before + 1000), '2027年01月01日 00:00:00')
 })
 
-test('两台终端错时启动、休眠唤醒后都留在待机页，过期插播不会残留', () => {
+test('固定终端按时钟同步，错时开机、单屏插播或休眠不会错开后续轮播', () => {
   let now = Date.parse('2026-12-23T09:00:00+08:00')
-  const a = useDisplay(() => now, undefined, 'personnel')
+  const a = useDisplay(() => now, undefined, 'personnel', true, slideCount)
   now += 28423
-  const b = useDisplay(() => now, undefined, 'traffic')
-  for (const display of [a, b]) {
-    display.tick()
-    assert.equal(display.page.value, 'standby')
-    display.api.pushAlert({ id: 'a', type: 'smoking' })
-  }
+  const b = useDisplay(() => now, undefined, 'traffic', true, slideCount)
+  a.tick()
+  assert.equal(a.number.value, 2)
+  assert.equal(a.number.value, b.number.value)
+  assert.equal(b.elapsed.value, 8423)
   assert.equal(a.wakeAt.value, b.wakeAt.value)
-  now += 600000
+  a.api.pushAlert({ id: 'a', type: 'smoking' })
+  now += 15000
+  a.tick()
+  b.tick()
+  assert.equal(a.number.value, 4)
+  assert.equal(a.number.value, b.number.value)
+  assert.equal(a.wakeAt.value, b.wakeAt.value)
+  a.simulate('flame', '')
+  now += 601000
   for (const display of [a, b]) {
     display.tick()
-    assert.equal(display.page.value, 'standby')
+    assert.equal(display.page.value, 'poster')
+    assert.equal(display.number.value, 4)
     assert.equal(display.active.value, undefined)
   }
+  assert.equal(a.wakeAt.value, b.wakeAt.value)
 })
 
-test('调试样图只在手动预览时使用，返回待机后不发回执、不自动播放', () => {
+test('宣传页暂停、前后翻页、校时均不干扰预警，退出后保持暂停状态', () => {
+  const s = setup()
+  s.selectPage(-1)
+  assert.equal(s.number.value, slideCount)
+  s.selectPage(s.number.value + 1)
+  assert.equal(s.page.value, 'standby')
+  s.selectPage(1)
+  s.advance(3200)
+  s.togglePause()
+  s.advance((slideCount + 1) * 10000)
+  assert.equal(s.number.value, 1)
+  s.api.pushAlert({ id: 'live', type: 'flame' })
+  s.selectPage(2)
+  s.syncClock()
+  s.togglePause()
+  assert.equal(s.id(), 'live')
+  assert.equal(s.paused.value, false)
+  s.advance(15000)
+  assert.equal(s.paused.value, true)
+  assert.equal(s.number.value, 1)
+  s.togglePause()
+  s.advance(6799)
+  assert.equal(s.number.value, 1)
+  s.advance(1)
+  assert.equal(s.number.value, 2)
+  s.selectPage(4)
+  s.syncClock()
+  assert.equal(s.number.value, 2)
+  assert.equal(s.elapsed.value, 5000)
+})
+
+test('调试样图只在手动预览时使用，恢复轮播后不发回执、不自动播放', () => {
   const s = setup()
   for (const [type, url] of Object.entries(debugPhotos)) {
     const name = url.split('?')[0]
     assert.equal(readFileSync('public/' + name).toString('ascii', 8, 12), 'WEBP')
+    const prior = s.number.value
     s.simulate(type, '', url)
     assert.equal(s.active.value.maskedPhoto, url)
     assert.equal(s.show(), undefined)
     s.advance(15000)
-    assert.equal(s.page.value, 'standby')
+    assert.equal(s.number.value, prior)
+    assert.equal(s.active.value, undefined)
     s.advance(10000)
     assert.equal(s.active.value, undefined)
   }
@@ -189,7 +286,7 @@ test('识别框只接受有效比例和视频时间范围，同 ID 补传或清�
   assert.equal(s.wakeAt.value, deadline)
 })
 
-test('真实事件结束后恢复待机，不循环旧事件', () => {
+test('真实事件结束后继续播放宣传页，不循环旧事件', () => {
   const s = trafficScreen()
   s.advance(15000)
   s.advance(13000)
@@ -202,10 +299,12 @@ test('真实事件结束后恢复待机，不循环旧事件', () => {
   s.advance(14999)
   assert.equal(s.id(), '1')
   s.advance(1)
-  assert.equal(s.page.value, 'standby')
+  assert.equal(s.page.value, 'poster')
   s.api.pushAlert({ id: '1', type: 'speeding', maskedPhoto: 'late.jpg' })
-  assert.equal(s.page.value, 'standby')
+  assert.equal(s.page.value, 'poster')
+  assert.equal(s.number.value, 2)
   s.advance(2000)
+  assert.equal(s.number.value, 3)
   assert.equal(s.active.value, undefined)
   assert.deepEqual(s.counts.value, { today: 1, week: 1 })
 })
@@ -235,7 +334,7 @@ test('实际可见才计次，队列、重复推送、未展示即撤销或过�
   assert.deepEqual(s.counts.value, { today: 2, week: 17 })
 })
 
-test('等待接口、空快照或异常历史记录都不影响待机页和统计', () => {
+test('等待接口、空快照或异常历史记录都不影响轮播和统计', () => {
   const s = setup()
   const first = s.active.value
   s.api.loadSnapshot([
@@ -249,7 +348,7 @@ test('等待接口、空快照或异常历史记录都不影响待机页和统�
   s.api.loadSnapshot([])
   assert.deepEqual(s.counts.value, { today: 0, week: 0 })
   s.advance(15000)
-  assert.equal(s.page.value, 'standby')
+  assert.equal(s.page.value, 'poster')
 })
 
 test('轮询补图不重新计时，移除和处置会结束对应事件，不能回滚次数', () => {
@@ -293,10 +392,11 @@ test('消防预警优先，普通事件等待。风险预警和已确认违规�
   assert.deepEqual(s.counts.value, { today: 3, week: 3 })
 })
 
-test('新事件在待机中立即插入，撤回队首时直接展示下一条', () => {
+test('新事件在最后一张宣传图播放时立即插入，撤回队首时直接展示下一条', () => {
   const s = setup()
-  s.advance(50000)
-  assert.equal(s.page.value, 'standby')
+  s.advance(slideCount * 10000)
+  assert.equal(s.page.value, 'poster')
+  assert.equal(s.number.value, slideCount)
   s.api.pushAlert({ id: 'a', type: 'intrusion' })
   s.api.pushAlert({ id: 'b', type: 'helmet' })
   assert.equal(s.id(), 'a')
@@ -306,7 +406,8 @@ test('新事件在待机中立即插入，撤回队首时直接展示下一条',
   s.advance(14999)
   assert.equal(s.page.value, 'alert')
   s.advance(1)
-  assert.equal(s.page.value, 'standby')
+  assert.equal(s.page.value, 'poster')
+  assert.equal(s.number.value, slideCount)
 })
 
 test('调试可重复触发、自动或手动结束，不写入现场计数，不占用真实事件通道', () => {
@@ -418,7 +519,7 @@ test('旧版宿主下发节目单、空快照或更新节目都无法恢复案�
   const rows = [{ id: 'old', type: 'helmet', maskedPhoto: 'old.jpg', maskedVideo: 'old.mp4' }]
   s.api.setPlaylist(rows)
   s.advance(10000)
-  assert.equal(s.page.value, 'standby')
+  assert.equal(s.number.value, 1)
   s.api.loadSnapshot([], 2, rows)
   s.advance(20000)
   assert.equal(s.active.value, undefined)
@@ -427,7 +528,8 @@ test('旧版宿主下发节目单、空快照或更新节目都无法恢复案�
   assert.equal(s.id(), 'new')
   s.api.resolve('new')
   s.advance(10000)
-  assert.equal(s.page.value, 'standby')
+  assert.equal(s.page.value, 'poster')
+  assert.equal(s.number.value, 4)
   assert.equal(s.active.value, undefined)
 })
 

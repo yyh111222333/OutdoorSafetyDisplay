@@ -6,6 +6,7 @@ import {
 import { createDisplayLog, type DisplayStorage } from './displayLog.ts'
 import { dayOf, midnight } from './time.ts'
 
+export const DURATION = 10_000
 export const ALERT_DURATION = 15_000
 export type PreviousCounts = number | Partial<Record<ScreenId, number>>
 
@@ -24,15 +25,27 @@ declare global {
   }
 }
 
-export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen: ScreenId = 'personnel') {
-  const day = ref(dayOf(readTime()))
+export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen: ScreenId = 'personnel', synced = false, posterCount = 0) {
+  const cycle = (posterCount + 1) * DURATION
+  const start = readTime()
+  const day = ref(dayOf(start))
   const log = createDisplayLog(day.value, screen, storage)
   const active = shallowRef<Alert>()
   const queue = new Map<string, Alert>()
   const dismissed = new Set<string>()
-  const page = computed(() => active.value ? 'alert' : 'standby')
-  const nextAt = ref(Infinity)
-  const wakeAt = computed(() => Math.min(midnight(day.value + 1), nextAt.value))
+  // 第 0 页只在每轮开头显示一次。固定终端按时钟对齐，单机预览从头开始。
+  let origin = synced ? 0 : start
+  let saved = 0
+  const number = ref(0)
+  const elapsed = ref(0)
+  const period = ref(0)
+  const held = ref(false)
+  const paused = computed(() => held.value && !active.value)
+  const page = computed(() => active.value ? 'alert' : number.value ? 'poster' : 'standby')
+  const nextAt = ref(0)
+  const wakeAt = computed(() => Math.min(midnight(day.value + 1), paused.value ? Infinity : nextAt.value))
+  updatePage(start)
+
   const simCount = ref(0)
   let simId = 0
   let lastSimShown = ''
@@ -48,9 +61,53 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     if (active.value) show(undefined, now)
   }
 
+  function updatePage(now: number) {
+    const offset = ((now - origin) % cycle + cycle) % cycle
+    number.value = Math.floor(offset / DURATION)
+    elapsed.value = offset % DURATION
+    nextAt.value = now + DURATION - elapsed.value
+    period.value++
+  }
+
+  function selectPage(target: number) {
+    if (active.value) return
+    const now = readTime()
+    synced = false
+    saved = target * DURATION
+    origin = now - saved
+    updatePage(now)
+  }
+
+  function syncClock() {
+    if (active.value) return
+    synced = true
+    held.value = false
+    origin = 0
+    updatePage(readTime())
+  }
+
+  function togglePause() {
+    tick()
+    if (active.value) return
+    const now = readTime()
+    synced = false
+    if (!held.value) saved = now - origin
+    else {
+      origin = now - saved
+      updatePage(now)
+    }
+    held.value = !held.value
+  }
+
   function show(next: Alert | undefined, now: number) {
+    // 连续插播只记一次断点。固定屏回到同一时间轴，单机或手动预览继续原页。
+    if (!active.value && next && !held.value) saved = now - origin
     active.value = next
-    nextAt.value = next ? now + ALERT_DURATION : Infinity
+    if (next) nextAt.value = now + ALERT_DURATION
+    else {
+      if (!synced) origin = now - saved
+      updatePage(now)
+    }
   }
 
   function showNext(now: number) {
@@ -62,7 +119,9 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
   function tick() {
     const now = readTime()
     checkDay(now)
-    if (now >= nextAt.value) showNext(now)
+    if (paused.value || now < nextAt.value) return
+    if (active.value) showNext(now)
+    else updatePage(now)
   }
 
   function dismiss(id: string, now: number) {
@@ -180,5 +239,6 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     // 旧版宿主可能在推送前调用该方法，保留入口以免中断后续事件。
     setPlaylist() {},
   })
-  return { active, counts, page, wakeAt, tick, api, confirmShown, simulate, endSimulation, simCount }
+  return { active, counts, page, number, elapsed, period, paused, selectPage, togglePause, syncClock,
+    wakeAt, tick, api, confirmShown, simulate, endSimulation, simCount }
 }

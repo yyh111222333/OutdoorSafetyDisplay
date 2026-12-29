@@ -8,11 +8,14 @@ import DebugPanel from './components/DebugPanel.vue'
 
 const feedUrl = document.querySelector<HTMLMetaElement>('meta[name="outdoor-feed"]')?.content.trim()
 const terminal = document.querySelector<HTMLMetaElement>('meta[name="outdoor-screen"]')?.content
+const posters: string[] = JSON.parse(document.getElementById('outdoor-posters')?.textContent || '[]')
 const screen = selectScreen(window.location.search, terminal)
+const synced = !!terminal || new URLSearchParams(location.search).has('screen')
 document.title = wallTitle
 let storage: Storage | undefined
 try { storage = window.localStorage } catch { /* 设备禁止本地存储时按本次运行计数。 */ }
-const { active, page, wakeAt, tick, api, confirmShown, simulate, endSimulation } = useDisplay(Date.now, storage, screen)
+const { active, page, number, elapsed, period, paused, selectPage, togglePause, syncClock,
+  wakeAt, tick, api, confirmShown, simulate, endSimulation } = useDisplay(Date.now, storage, screen, synced, posters.length)
 const debug = ref(false)
 const visible = ref(!document.hidden)
 let stopFeed: (() => void) | undefined
@@ -27,6 +30,12 @@ function handleKey(e: KeyboardEvent) {
   if (e.key === 'F8') debug.value = !debug.value
   else if (debug.value && e.key === 'Escape') debug.value = false
   else if (debug.value) return
+  else if (e.key === '1') selectPage(0)
+  else if (e.key === '2') selectPage(1)
+  else if (e.key === 'ArrowLeft') selectPage(number.value - 1)
+  else if (e.key === 'ArrowRight') selectPage(number.value + 1)
+  else if (e.key === ' ') togglePause()
+  else if (e.key === 'Home') syncClock()
   else if (e.key.toLowerCase() === 'f') fullscreen()
   else return
   e.preventDefault()
@@ -49,7 +58,12 @@ watch([() => active.value?.id, () => active.value?.simulated, visible], ([id, si
   cleanup(() => window.cancelAnimationFrame(frame))
 }, { flush: 'post' })
 
-// 只在插播结束或北京时间零点唤醒。标签页恢复可见时重新校时。
+// 提前加载下一张，换页时不用等网络返回图片。
+watch(number, n => {
+  if (posters[n]) new Image().src = posters[n]
+}, { immediate: true })
+
+// 只在换页、插播结束或北京时间零点唤醒。标签页恢复可见时重新校时。
 watch(wakeAt, (deadline, _, cleanup) => {
   let timer: number
   function schedule() {
@@ -78,10 +92,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main id="screen" :aria-label="wallTitle" :data-screen="screen" :data-page="page"
-    :data-mode="active ? (active.simulated ? 'simulation' : 'alert') : 'standby'">
+  <main id="screen" :aria-label="wallTitle" :data-screen="screen" :data-page="page" :data-paused="paused"
+    :data-mode="active ? (active.simulated ? 'simulation' : 'alert') : page">
     <img class="screen-backdrop" :src="backgroundUrl" alt="" aria-hidden="true" draggable="false"/>
-    <AlertPanel :item="active" @fullscreen="fullscreen" />
+    <AlertPanel :item="active" :poster="posters[number - 1]" :elapsed="elapsed" :period="period" @fullscreen="fullscreen" />
     <DebugPanel v-if="debug" :screen="screen" :active="active" @close="debug = false"
       @simulate="(type, area, photo) => { simulate(type, area, photo); debug = false }"
       @end="endSimulation(); debug = false" />

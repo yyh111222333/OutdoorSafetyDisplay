@@ -60,6 +60,7 @@ export const kinds = {
 export type AlertType = keyof typeof kinds
 
 export const wallTitle = 'AI+厂区安全信息管控屏'
+export const brandEnglish = 'JIANGSU XINGOU'
 export const backgroundUrl = './assets/blue-horizon.png'
 
 // 脱敏样图只供 F8 手动调试，现场事件始终使用本条消息的媒体。

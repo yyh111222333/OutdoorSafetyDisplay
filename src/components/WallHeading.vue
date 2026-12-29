@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import mark from '../assets/mark.png?inline'
 import { captureDate, clockTime, dayOf } from '../time'
-import { wallTitle } from '../alerts'
+import { brandEnglish, wallTitle } from '../alerts'
 const now = ref(Date.now())
 let timer: number
 onMounted(() => { timer = window.setInterval(() => { now.value = Date.now() }, 1000) })
@@ -53,7 +53,7 @@ onUnmounted(() => window.clearInterval(timer))
       text-anchor="middle" fill="url(#titleLight)">{{ wallTitle }}</text>
     <image :href="mark" x="22" y="15" width="82" height="82"/>
     <text x="110" y="58" font-weight="700" font-size="30" letter-spacing="3">江苏新构</text>
-    <text x="111" y="80" font-family="Arial,sans-serif" font-size="13" letter-spacing="1" font-weight="700" fill="#97b8d0">JIANGSU XINGOU</text>
+    <text x="111" y="80" font-family="Arial,sans-serif" font-size="13" letter-spacing="1" font-weight="700" fill="#97b8d0">{{ brandEnglish }}</text>
     <g text-anchor="end">
       <text x="1702" y="48" font-size="22" font-weight="500" fill="#c5dcef">{{ captureDate(now).replace('年','.').replace('月','.').replace('日','') }}</text>
       <text x="1703" y="79" font-size="20" letter-spacing="2" fill="#a2bed6">星期{{ '四五六日一二三'[dayOf(now) % 7] }}</text>

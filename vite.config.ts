@@ -2,13 +2,32 @@ import { readFileSync } from 'node:fs'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, type Plugin } from 'vite'
 import { backgroundUrl, debugPhotos } from './src/alerts.ts'
+import { readPosters } from './scripts/posters.ts'
+
+function inlineImage(path: string) {
+  if (path.startsWith('data:')) return path
+  const url = new URL(path, new URL('./public/', import.meta.url))
+  const ext = url.pathname.split('.').pop()!.toLowerCase()
+  const mime = ext === 'jpg' ? 'jpeg' : ext
+  return 'data:image/' + mime + ';base64,' + readFileSync(url).toString('base64')
+}
 
 // 两个离线入口各自携带默认屏别，复制到户外设备、改名后也能独立运行。
-function offlinePage(): Plugin {
+function outdoorPages(): Plugin {
+  let posters: string[] = []
   return {
-    name: 'outdoor-offline-page',
-    apply: 'build',
+    name: 'outdoor-pages',
     enforce: 'post',
+    transformIndexHtml() {
+      // Vite 查找静态资源时用 decodeURI，含 #、+ 等保留字符的文件直接内嵌。
+      posters = readPosters().map(path => decodeURI(path) === decodeURIComponent(path) ? path : inlineImage(path))
+      return [{
+        tag: 'script',
+        attrs: { id: 'outdoor-posters', type: 'application/json' },
+        children: JSON.stringify(posters),
+        injectTo: 'head',
+      }]
+    },
     generateBundle(_, bundle) {
       const html = bundle['index.html']
       const files = Object.values(bundle)
@@ -19,15 +38,17 @@ function offlinePage(): Plugin {
       }
 
       let script = scripts[0].code.replace(/<\/script/gi, '<\\/script')
-      // 在线版按需加载图片，离线版嵌入底图和 F8 调试样图。
+      // 在线版按需加载图片，离线版嵌入底图、宣传图和 F8 调试样图。
       for (const path of new Set([backgroundUrl, ...Object.values(debugPhotos)])) {
         if (!script.includes(path)) this.error('离线页面未找到素材引用 ' + path)
-        const data = readFileSync(new URL(path, new URL('./public/', import.meta.url)))
-        const mime = path.endsWith('.png') ? 'image/png' : 'image/webp'
-        script = script.replaceAll(path, 'data:' + mime + ';base64,' + data.toString('base64'))
+        script = script.replaceAll(path, inlineImage(path))
       }
       const style = css[0].source.toString().replace(/<\/style/gi, '<\\/style')
-      const source = html.source.toString()
+      const online = html.source.toString()
+      const manifest = JSON.stringify(posters)
+      if (!online.includes(manifest)) this.error('离线页面缺少宣传图清单。')
+      const source = online
+        .replace(manifest, () => JSON.stringify(posters.map(inlineImage)))
         .replace(/<script\b[^>]*\bsrc="[^"]+\.js"[^>]*><\/script>/, () => '<script type="module">' + script + '</script>')
         .replace(/<link\b[^>]*\bhref="[^"]+\.css"[^>]*>/, () => '<style>' + style + '</style>')
       if (!source.includes(script) || !source.includes(style)) this.error('离线资源未完整内嵌。')
@@ -45,7 +66,7 @@ function offlinePage(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [vue(), offlinePage()],
+  plugins: [vue(), outdoorPages()],
   server: { port: 5174, strictPort: true },
   preview: { port: 4174, strictPort: true },
   build: { modulePreload: false, cssCodeSplit: false },
