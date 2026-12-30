@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef } from 'vue'
-import { gates, kinds, debugPhotos, type Alert, type AlertType, type ScreenId } from '../alerts'
+import { kinds, debugPhotos, type Alert, type AlertType } from '../alerts'
 import { ALERT_DURATION } from '../useDisplay'
 
-const props = defineProps<{ active?: Alert; screen: ScreenId }>()
+defineProps<{ active?: Alert }>()
 defineEmits<{ close: []; simulate: [type: AlertType, area: string, photo?: string]; end: [] }>()
 const options = Object.keys(kinds) as AlertType[]
 const type = ref<AlertType>('reflective')
@@ -15,7 +15,7 @@ onMounted(() => trigger.value?.focus())
 <template>
   <section class="debug-panel" role="dialog" aria-labelledby="debug-title">
     <header>
-      <h2 id="debug-title">{{ gates[props.screen] }} · 插播调试</h2>
+      <h2 id="debug-title">插播调试</h2>
       <button type="button" class="hide" @click="$emit('close')">收起 <kbd>F8</kbd></button>
     </header>
     <form @submit.prevent="$emit('simulate', type, area, debugPhotos[type])">

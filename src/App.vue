@@ -1,21 +1,18 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { startFeed } from './feed'
-import { backgroundUrl, selectScreen, wallTitle } from './alerts'
+import { backgroundUrl, wallTitle } from './alerts'
 import { useDisplay } from './useDisplay'
 import AlertPanel from './components/AlertPanel.vue'
 import DebugPanel from './components/DebugPanel.vue'
 
 const feedUrl = document.querySelector<HTMLMetaElement>('meta[name="outdoor-feed"]')?.content.trim()
-const terminal = document.querySelector<HTMLMetaElement>('meta[name="outdoor-screen"]')?.content
 const posters: string[] = JSON.parse(document.getElementById('outdoor-posters')?.textContent || '[]')
-const screen = selectScreen(window.location.search, terminal)
-const synced = !!terminal || new URLSearchParams(location.search).has('screen')
 document.title = wallTitle
 let storage: Storage | undefined
 try { storage = window.localStorage } catch { /* 设备禁止本地存储时按本次运行计数。 */ }
 const { active, page, number, elapsed, period, paused, selectPage, togglePause, syncClock,
-  wakeAt, tick, api, confirmShown, simulate, endSimulation } = useDisplay(Date.now, storage, screen, synced, posters.length)
+  wakeAt, tick, api, confirmShown, simulate, endSimulation } = useDisplay(Date.now, storage, posters.length)
 const debug = ref(false)
 const visible = ref(!document.hidden)
 let stopFeed: (() => void) | undefined
@@ -92,11 +89,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main id="screen" :aria-label="wallTitle" :data-screen="screen" :data-page="page" :data-paused="paused"
+  <main id="screen" :aria-label="wallTitle" :data-page="page" :data-paused="paused"
     :data-mode="active ? (active.simulated ? 'simulation' : 'alert') : page">
     <img class="screen-backdrop" :src="backgroundUrl" alt="" aria-hidden="true" draggable="false"/>
     <AlertPanel :item="active" :poster="posters[number - 1]" :elapsed="elapsed" :period="period" @fullscreen="fullscreen" />
-    <DebugPanel v-if="debug" :screen="screen" :active="active" @close="debug = false"
+    <DebugPanel v-if="debug" :active="active" @close="debug = false"
       @simulate="(type, area, photo) => { simulate(type, area, photo); debug = false }"
       @end="endSimulation(); debug = false" />
   </main>

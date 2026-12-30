@@ -1,7 +1,15 @@
 import { dayOf } from './time.ts'
 
-export type ScreenId = 'personnel' | 'traffic'
-type Group = ScreenId | 'fire'
+type Group = 'personnel' | 'traffic' | 'fire'
+
+// 单屏沿用原默认入口的回执编号和存储键，防止升级后重复上屏。
+export const displayId = 'personnel'
+export type LegacyTarget = 'personnel' | 'traffic'
+
+export function acceptsTarget(target: unknown) {
+  return target == null || target === 'personnel' || target === 'traffic'
+}
+
 type Kind = {
   group: Group
   label: string
@@ -71,7 +79,6 @@ export const debugPhotos: Partial<Record<AlertType, string>> = {
   collision: './assets/reminders/forklift-30.webp?v=2',
 }
 
-export const gates = { personnel: '出入口一', traffic: '出入口二' }
 export const rules = {
   personnel: [
     { icon: 'helmet', text: '规范穿戴防护用品' },
@@ -90,12 +97,6 @@ export const rules = {
   ],
 } as const
 
-export function selectScreen(query: string, fallback?: string): ScreenId {
-  const value = new URLSearchParams(query).get('screen')
-  if (value === 'personnel' || value === 'traffic') return value
-  return fallback === 'traffic' ? 'traffic' : 'personnel'
-}
-
 // 左上角和宽高均为相对原画面的比例。时间以原视频起点为零，单位为秒。
 export interface Detection {
   x: number
@@ -110,7 +111,7 @@ export interface Detection {
 export interface AlertInput {
   id: string | number
   type: AlertType
-  screen?: ScreenId
+  screen?: LegacyTarget
   title?: string
   tip?: string
   maskedPhoto?: string | null
@@ -184,11 +185,6 @@ function readContent(input: AlertInput, previous?: Content): Content | null {
   }
 }
 
-// 屏别只标识物理终端。两屏接收相同类别，保留服务端显式指定的发布范围。
-export function acceptsEvent(screen: ScreenId, input: Pick<AlertInput, 'type' | 'screen'>) {
-  return !!input && (input.screen == null || input.screen === screen) && Object.hasOwn(kinds, input.type)
-}
-
 function readBoxes(input: AlertInput, previous?: Alert): Detection[] {
   if (input.boxes === undefined) return previous?.boxes ?? []
   if (!Array.isArray(input.boxes)) return []
@@ -202,6 +198,7 @@ function readBoxes(input: AlertInput, previous?: Alert): Detection[] {
 }
 
 export function readAlert(input: AlertInput, now: number, previous?: Alert): Alert | null {
+  if (!acceptsTarget(input?.screen)) return null
   const content = readContent(input, previous)
   if (!content) return null
   const timestamp = input.occurredAt ?? previous?.at ?? now

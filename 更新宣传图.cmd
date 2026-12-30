@@ -16,8 +16,7 @@ node node_modules\vue-tsc\bin\vue-tsc.js --noEmit
 if errorlevel 1 goto failed
 node node_modules\vite\bin\vite.js build
 if errorlevel 1 goto failed
-echo 更新完成。可打开 dist\offline.html 查看完整轮播。
-echo 两台设备请分别使用 dist\personnel.html 和 dist\traffic.html。
+echo 更新完成。将 dist\offline.html 复制到大屏电脑上打开即可播放。
 pause
 exit /b 0
 

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const directory = fileURLToPath(new URL('../public/posters/', import.meta.url))
 const order = new Intl.Collator('zh-CN', { numeric: true })
 
-// 在开发页面刷新和正式构建时读取。两块屏使用同一份已排序的清单。
+// 开发页面刷新和正式构建时按文件名顺序读取。
 export function readPosters(dir = directory) {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true })

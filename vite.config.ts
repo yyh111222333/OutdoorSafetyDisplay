@@ -12,7 +12,7 @@ function inlineImage(path: string) {
   return 'data:image/' + mime + ';base64,' + readFileSync(url).toString('base64')
 }
 
-// 两个离线入口各自携带默认屏别，复制到户外设备、改名后也能独立运行。
+// 同一份轮播清单用于网页和独立离线文件。
 function outdoorPages(): Plugin {
   let posters: string[] = []
   return {
@@ -53,13 +53,6 @@ function outdoorPages(): Plugin {
         .replace(/<link\b[^>]*\bhref="[^"]+\.css"[^>]*>/, () => '<style>' + style + '</style>')
       if (!source.includes(script) || !source.includes(style)) this.error('离线资源未完整内嵌。')
       this.emitFile({ type: 'asset', fileName: 'offline.html', source })
-      for (const screen of ['personnel', 'traffic']) {
-        const page = source.replace(/(<meta name="outdoor-screen" content=")[^"]*"/, '$1' + screen + '"')
-        if (!page.includes('<meta name="outdoor-screen" content="' + screen + '"')) {
-          this.error('离线页面缺少屏别配置')
-        }
-        this.emitFile({ type: 'asset', fileName: screen + '.html', source: page })
-      }
     },
   }
 }

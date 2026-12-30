@@ -4,17 +4,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { clipBounds } from '../src/clip.ts'
-import { debugPhotos, displayKey, kinds, reminderTip, selectScreen } from '../src/alerts.ts'
+import { debugPhotos, displayKey, kinds, reminderTip } from '../src/alerts.ts'
 import { captureDate, clockTime } from '../src/time.ts'
 import { readPosters } from '../scripts/posters.ts'
 import { useDisplay } from '../src/useDisplay.ts'
 import { startFeed } from '../src/feed.ts'
 
-const slideCount = 14
+const slideCount = 6
 
-function setup(start = '2026-12-21T13:30:00+08:00', storage, screen = 'personnel', count = slideCount) {
+function setup(start = '2026-12-21T13:30:00+08:00', storage, count = slideCount) {
   let now = Date.parse(start)
-  const display = useDisplay(() => now, storage, screen, false, count)
+  const display = useDisplay(() => now, storage, count)
   return {
     ...display,
     advance(ms) { now += ms; display.tick() },
@@ -24,31 +24,26 @@ function setup(start = '2026-12-21T13:30:00+08:00', storage, screen = 'personnel
   }
 }
 
-const trafficScreen = storage => setup(undefined, storage, 'traffic')
-
-test('两屏轮播同一套宣传图，每页 10 秒，整轮只展示一次品牌页', () => {
-  assert.equal(selectScreen(''), 'personnel')
-  assert.equal(selectScreen('?screen=traffic'), 'traffic')
-  assert.equal(selectScreen('?screen=personnel', 'traffic'), 'personnel')
-  assert.equal(selectScreen('?screen=bad', 'traffic'), 'traffic')
-  for (const s of [setup(), trafficScreen()]) {
-    for (let round = 0; round < 2; round++) {
-      assert.equal(s.page.value, 'standby')
-      s.advance(9999)
-      assert.equal(s.page.value, 'standby')
-      s.advance(1)
-      for (let i = 1; i <= slideCount; i++) {
-        assert.equal(s.page.value, 'poster')
-        assert.equal(s.number.value, i)
-        assert.equal(s.active.value, undefined)
-        assert.equal(s.confirmShown('helmet'), undefined)
-        assert.equal(s.wakeAt.value, Date.parse(s.stamp(10000)))
-        s.advance(10000)
-      }
-    }
+test('品牌页和六张宣传图各播放 10 秒，70 秒后回到品牌页', () => {
+  const s = setup()
+  for (let round = 0; round < 2; round++) {
     assert.equal(s.page.value, 'standby')
-    assert.deepEqual(s.counts.value, { today: 0, week: 0 })
+    s.advance(9999)
+    assert.equal(s.page.value, 'standby')
+    s.advance(1)
+    for (let i = 1; i <= slideCount; i++) {
+      assert.equal(s.page.value, 'poster')
+      assert.equal(s.number.value, i)
+      assert.equal(s.active.value, undefined)
+      assert.equal(s.confirmShown('helmet'), undefined)
+      assert.equal(s.wakeAt.value, Date.parse(s.stamp(10000)))
+      s.advance(9999)
+      assert.equal(s.number.value, i)
+      s.advance(1)
+    }
   }
+  assert.equal(s.page.value, 'standby')
+  assert.deepEqual(s.counts.value, { today: 0, week: 0 })
 })
 
 test('按文件名自然排序，识别中英文和大小写扩展名，跳过隐藏文件、目录和非图片', () => {
@@ -71,7 +66,7 @@ test('按文件名自然排序，识别中英文和大小写扩展名，跳过�
 })
 
 test('增补一张自动延长 10 秒，清空后保留品牌页和现场预警', () => {
-  const added = setup(undefined, undefined, 'personnel', slideCount + 1)
+  const added = setup(undefined, undefined, slideCount + 1)
   added.advance((slideCount + 1) * 10000)
   assert.equal(added.number.value, slideCount + 1)
   added.advance(9999)
@@ -79,7 +74,7 @@ test('增补一张自动延长 10 秒，清空后保留品牌页和现场预警'
   added.advance(1)
   assert.equal(added.page.value, 'standby')
 
-  const empty = setup(undefined, undefined, 'traffic', 0)
+  const empty = setup(undefined, undefined, 0)
   empty.advance(10000)
   empty.selectPage(1)
   assert.equal(empty.page.value, 'standby')
@@ -89,49 +84,42 @@ test('增补一张自动延长 10 秒，清空后保留品牌页和现场预警'
   assert.equal(empty.page.value, 'standby')
 })
 
-test('两屏共用人员和车辆预警。显式指定目标时遵守发布范围，回执按终端保存', () => {
+test('人员、车辆事件共用插播队列和回执，旧目标标记不会造成重复上屏', () => {
   const memory = new Map()
   const storage = { getItem: k => memory.get(k), setItem: (k, v) => memory.set(k, v) }
-  const people = setup(undefined, storage)
-  const vehicles = trafficScreen(storage)
-  const items = [{ id: 'p', type: 'reflective' }, { id: 'v', type: 'wrong_way' }]
-  const history = { id: 'history', type: 'smoking', occurredAt: people.stamp(-20000), shownAt: people.stamp(-10000) }
-  for (const s of [people, vehicles]) {
-    s.api.loadSnapshot([history], { personnel: 3, traffic: 9 }, items)
-    s.api.pushAlert({ id: 'mismatch', type: 'helmet', screen: s === people ? 'traffic' : 'personnel' })
-    assert.equal(s.page.value, 'standby')
-    s.advance(20000)
-    assert.equal(s.number.value, 2)
-    assert.equal(s.page.value, 'poster')
-    for (const type of ['illegal_parking', 'intrusion']) {
-      s.api.pushAlert({ id: type, type })
-      assert.equal(s.active.value.type, type)
-      assert.equal(s.show().screen, s.api.screen)
-      s.advance(15000)
-      assert.equal(s.number.value, 2)
-      assert.equal(s.page.value, 'poster')
-    }
-  }
-  assert.deepEqual(people.counts.value, { today: 3, week: 6 })
-  assert.deepEqual(vehicles.counts.value, { today: 3, week: 12 })
-  assert.equal(setup(undefined, storage).counts.value.today, 3)
-  assert.equal(trafficScreen(storage).counts.value.today, 3)
+  const s = setup(undefined, storage)
+  s.api.loadSnapshot([], { personnel: 3, traffic: 9 })
+  s.api.pushAlert({ id: 'other', type: 'helmet', screen: 'unknown' })
+  assert.equal(s.page.value, 'standby')
+  s.advance(20000)
+  const event = { id: 'p', type: 'intrusion', screen: 'personnel' }
+  s.api.pushAlert(event)
+  s.api.pushAlert({ id: 'v', type: 'illegal_parking', screen: 'traffic' })
+  assert.equal(s.id(), 'p')
+  assert.equal(s.show().screen, s.api.screen)
+  s.advance(15000)
+  assert.equal(s.id(), 'v')
+  assert.equal(s.show().screen, s.api.screen)
+  s.api.pushAlert({ ...event, screen: 'traffic' })
+  s.advance(15000)
+  assert.equal(s.page.value, 'poster')
+  assert.equal(s.number.value, 2)
+  assert.deepEqual(s.counts.value, { today: 2, week: 5 })
+  assert.equal(memory.size, 1)
+  assert.equal(setup(undefined, storage).counts.value.today, 2)
 })
 
-test('消防事件默认两屏优先，指定屏别时只打断目标屏', () => {
-  const a = setup(), b = trafficScreen()
-  for (const s of [a, b]) s.api.pushAlert({ id: 'fire1', type: 'smoke', screen: 'traffic' })
-  assert.equal(a.page.value, 'standby')
-  assert.equal(b.id(), 'fire1')
-  b.api.resolve('fire1')
-  for (const s of [a, b]) {
-    s.api.pushAlert({ id: 'fire2', type: 'flame' })
-    assert.equal(s.id(), 'fire2')
-    assert.equal(s.show().isViolation, false)
-  }
+test('带旧目标标记的消防事件仍优先插播', () => {
+  const s = setup()
+  s.api.pushAlert({ id: 'a', type: 'helmet', screen: 'personnel' })
+  s.api.pushAlert({ id: 'fire', type: 'smoke', screen: 'traffic' })
+  assert.equal(s.id(), 'fire')
+  assert.equal(s.show().isViolation, false)
+  s.api.resolve('fire')
+  assert.equal(s.id(), 'a')
 })
 
-test('连续插播每条显示 15 秒，同一条补图不重置时间，队列结束后单机预览从原页断点继续', () => {
+test('连续插播每条显示 15 秒，同一条补图不重置时间，队列结束后从原页断点继续', () => {
   const s = setup()
   s.advance(16000)
   s.api.pushAlert({ id: 'a', type: 'helmet' })
@@ -163,32 +151,15 @@ test('抓拍年月日和时分秒使用同一北京时间，跨年时同步进�
   assert.equal(stamp(before + 1000), '2027年01月01日 00:00:00')
 })
 
-test('固定终端按时钟同步，错时开机、单屏插播或休眠不会错开后续轮播', () => {
-  let now = Date.parse('2026-12-23T09:00:00+08:00')
-  const a = useDisplay(() => now, undefined, 'personnel', true, slideCount)
-  now += 28423
-  const b = useDisplay(() => now, undefined, 'traffic', true, slideCount)
-  a.tick()
-  assert.equal(a.number.value, 2)
-  assert.equal(a.number.value, b.number.value)
-  assert.equal(b.elapsed.value, 8423)
-  assert.equal(a.wakeAt.value, b.wakeAt.value)
-  a.api.pushAlert({ id: 'a', type: 'smoking' })
-  now += 15000
-  a.tick()
-  b.tick()
-  assert.equal(a.number.value, 4)
-  assert.equal(a.number.value, b.number.value)
-  assert.equal(a.wakeAt.value, b.wakeAt.value)
-  a.simulate('flame', '')
-  now += 601000
-  for (const display of [a, b]) {
-    display.tick()
-    assert.equal(display.page.value, 'poster')
-    assert.equal(display.number.value, 4)
-    assert.equal(display.active.value, undefined)
-  }
-  assert.equal(a.wakeAt.value, b.wakeAt.value)
+test('错时开机也从完整 Logo 页开始，休眠唤醒后恢复轮播进度', () => {
+  const s = setup('2026-12-21T13:30:28.423+08:00')
+  assert.equal(s.page.value, 'standby')
+  assert.equal(s.elapsed.value, 0)
+  s.advance(2 * 70000 + 28423)
+  assert.equal(s.number.value, 2)
+  assert.equal(s.elapsed.value, 8423)
+  s.advance(1577)
+  assert.equal(s.number.value, 3)
 })
 
 test('宣传页暂停、前后翻页、校时均不干扰预警，退出后保持暂停状态', () => {
@@ -241,8 +212,8 @@ test('调试样图只在手动预览时使用，恢复轮播后不发回执、�
 })
 
 test('现场插播与缺省调试不借用样图，撤回后直接返回待机', () => {
-  for (const [screen, type] of [['personnel', 'helmet'], ['traffic', 'collision']]) {
-    const s = setup(undefined, undefined, screen)
+  for (const type of ['helmet', 'collision']) {
+    const s = setup()
     s.simulate(type, '')
     assert.equal(s.active.value.maskedPhoto, undefined)
     assert.equal(s.active.value.maskedThumbnail, undefined)
@@ -287,7 +258,7 @@ test('识别框只接受有效比例和视频时间范围，同 ID 补传或清�
 })
 
 test('真实事件结束后继续播放宣传页，不循环旧事件', () => {
-  const s = trafficScreen()
+  const s = setup()
   s.advance(15000)
   s.advance(13000)
   s.api.pushAlert({ id: 1, type: 'speeding', area: '出入口二', speed: 36, limit: 20 })
@@ -295,7 +266,7 @@ test('真实事件结束后继续播放宣传页，不循环旧事件', () => {
   assert.equal(s.active.value.mode, 'alert')
   assert.equal(s.active.value.area, '出入口二')
   assert.deepEqual(s.counts.value, { today: 0, week: 0 })
-  assert.deepEqual(s.show(), { screen: 'traffic', id: '1', type: 'speeding', isViolation: true, shownAt: s.stamp() })
+  assert.deepEqual(s.show(), { screen: s.api.screen, id: '1', type: 'speeding', isViolation: true, shownAt: s.stamp() })
   s.advance(14999)
   assert.equal(s.id(), '1')
   s.advance(1)
@@ -411,7 +382,7 @@ test('新事件在最后一张宣传图播放时立即插入，撤回队首时�
 })
 
 test('调试可重复触发、自动或手动结束，不写入现场计数，不占用真实事件通道', () => {
-  const s = trafficScreen()
+  const s = setup()
   s.simulate('speeding', '东门')
   assert.equal(s.active.value.simulated, true)
   assert.equal(s.active.value.area, '东门')
@@ -439,7 +410,7 @@ test('调试可重复触发、自动或手动结束，不写入现场计数，�
 })
 
 test('同一 ID 既能同时修改图片和左栏信息，也能单独补图、清图，插播不重新计时', () => {
-  const s = trafficScreen()
+  const s = setup()
   const event = { id: 'c2', type: 'speeding' }
   s.api.loadSnapshot([{ id: 'c1', type: 'wrong_way', occurredAt: s.stamp(-20000) }])
   s.api.pushAlert({ ...event, speed: 36, limit: 20 })
@@ -467,9 +438,8 @@ test('每类提醒都有对应的行动提示，切换事件、补图和清空�
   const events = Object.keys(kinds).map((type, i) => ({ id: type, type, occurredAt: s.stamp(-1000 * i) }))
 
   for (const event of events) {
-    const display = kinds[event.type].group === 'traffic' ? trafficScreen() : s
-    display.api.loadSnapshot([event])
-    const item = display.active.value
+    s.api.loadSnapshot([event])
+    const item = s.active.value
     assert.equal(item.mode, 'alert')
     assert.equal(item.id, event.id)
     assert.equal(reminderTip(item), kinds[event.type].tip)
@@ -486,7 +456,7 @@ test('每类提醒都有对应的行动提示，切换事件、补图和清空�
 })
 
 test('按事件和区域选择文案，补传地点时重新匹配，现场下发的提示优先', () => {
-  const s = trafficScreen()
+  const s = setup()
   const event = { id: 'gate', type: 'speeding' }
   const tip = () => reminderTip(s.active.value)
   s.api.loadSnapshot([event])
@@ -502,7 +472,7 @@ test('按事件和区域选择文案，补传地点时重新匹配，现场下�
   assert.equal(tip(), '请勿占用运输通道和消防车道')
 })
 
-test('人员屏按区域匹配闯入与滞留提示', () => {
+test('按区域匹配闯入与滞留提示', () => {
   const s = setup()
   const tip = () => reminderTip(s.active.value)
   s.api.loadSnapshot([{ id: 'yard', type: 'intrusion', area: '堆场' }])
@@ -600,7 +570,7 @@ test('刷新后同一上屏回执只计一次，存储中不含图片和地点�
 })
 
 test('后端通过本屏已展示时间恢复今日次数，与前六天合并。普通历史抓拍和通知不计数', () => {
-  const s = trafficScreen()
+  const s = setup()
   const event = { id: 'a', type: 'wrong_way', occurredAt: s.stamp(-60000), shownAt: s.stamp(-50000), resolved: true }
   const other = { id: 'b', type: 'wrong_way', occurredAt: s.stamp(-50000), notified: true }
   s.api.loadSnapshot([event, event, other], 10)
@@ -628,10 +598,11 @@ test('HTTP 只同步当日事件并忽略旧节目单，缺失时间的抓拍不
     else delete globalThis.window
   })
   const body = {
+    screen: 'traffic',
     playlist: [{ id: 'routine-1', type: 'helmet', title: '进场请戴好安全帽' }],
     events: [
       { id: 'missing', type: 'helmet' },
-      { id: 'vehicle', type: 'speeding', occurredAt: s.stamp() },
+      { id: 'vehicle', type: 'speeding', screen: 'traffic', occurredAt: s.stamp() },
       { id: 'live', type: 'intrusion', occurredAt: s.stamp() },
     ],
     previousSixDays: 7,

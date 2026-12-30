@@ -1,17 +1,17 @@
 import { computed, ref, shallowRef } from 'vue'
 import {
-  acceptsEvent, kinds, readAlert,
-  type Alert, type AlertInput, type AlertType, type ScreenId,
+  displayId, kinds, readAlert,
+  type Alert, type AlertInput, type AlertType, type LegacyTarget,
 } from './alerts.ts'
 import { createDisplayLog, type DisplayStorage } from './displayLog.ts'
 import { dayOf, midnight } from './time.ts'
 
 export const DURATION = 10_000
 export const ALERT_DURATION = 15_000
-export type PreviousCounts = number | Partial<Record<ScreenId, number>>
+export type PreviousCounts = number | Partial<Record<LegacyTarget, number>>
 
 export interface DisplayApi {
-  readonly screen: ScreenId
+  readonly screen: typeof displayId
   /** 兼容旧接入端，忽略传入的节目。 */
   setPlaylist(items: unknown): void
   loadSnapshot(events: AlertInput[], previousSixDays?: PreviousCounts, playlist?: unknown): void
@@ -25,16 +25,17 @@ declare global {
   }
 }
 
-export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen: ScreenId = 'personnel', synced = false, posterCount = 0) {
+export function useDisplay(readTime = Date.now, storage?: DisplayStorage, posterCount = 0) {
   const cycle = (posterCount + 1) * DURATION
   const start = readTime()
   const day = ref(dayOf(start))
-  const log = createDisplayLog(day.value, screen, storage)
+  const log = createDisplayLog(day.value, storage)
   const active = shallowRef<Alert>()
   const queue = new Map<string, Alert>()
   const dismissed = new Set<string>()
-  // 第 0 页只在每轮开头显示一次。固定终端按时钟对齐，单机预览从头开始。
-  let origin = synced ? 0 : start
+  // 启动时从 Logo 页开始，只有按 Home 才切换到按时钟播放。
+  let origin = start
+  let synced = false
   let saved = 0
   const number = ref(0)
   const elapsed = ref(0)
@@ -100,7 +101,7 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
   }
 
   function show(next: Alert | undefined, now: number) {
-    // 连续插播只记一次断点。固定屏回到同一时间轴，单机或手动预览继续原页。
+    // 连续插播只记一次断点，结束后继续原页。
     if (!active.value && next && !held.value) saved = now - origin
     active.value = next
     if (next) nextAt.value = now + ALERT_DURATION
@@ -137,7 +138,6 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
   }
 
   function parse(input: AlertInput, now: number) {
-    if (!acceptsEvent(screen, input)) return null
     const id = String(input?.id ?? '').trim()
     const playing = active.value
     const known = playing?.id === id && !playing.simulated ? playing : queue.get(id)
@@ -181,7 +181,7 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     if (!Array.isArray(inputs)) return
     const now = readTime()
     checkDay(now)
-    log.setPrevious(typeof previousSixDays === 'number' ? previousSixDays : previousSixDays?.[screen])
+    log.setPrevious(typeof previousSixDays === 'number' ? previousSixDays : previousSixDays?.[displayId])
     const ids = new Set<string>()
     let restored = false
     for (const input of inputs) {
@@ -216,11 +216,11 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
     }
     if (!log.record(item)) return
     log.save()
-    return { screen, id, type: item.type, isViolation: item.isViolation, shownAt: new Date(now).toISOString() }
+    return { screen: displayId, id, type: item.type, isViolation: item.isViolation, shownAt: new Date(now).toISOString() }
   }
 
   function simulate(type: AlertType, area: string, photo?: string) {
-    if (!acceptsEvent(screen, { type })) return
+    if (!Object.hasOwn(kinds, type)) return
     const now = readTime()
     checkDay(now)
     const item = readAlert({
@@ -235,7 +235,7 @@ export function useDisplay(readTime = Date.now, storage?: DisplayStorage, screen
   }
 
   const api: DisplayApi = Object.freeze({
-    screen, loadSnapshot, pushAlert, resolve,
+    screen: displayId, loadSnapshot, pushAlert, resolve,
     // 旧版宿主可能在推送前调用该方法，保留入口以免中断后续事件。
     setPlaylist() {},
   })

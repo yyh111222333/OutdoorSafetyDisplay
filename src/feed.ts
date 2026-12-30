@@ -1,3 +1,4 @@
+import { acceptsTarget } from './alerts.ts'
 import type { DisplayApi } from './useDisplay'
 
 // 接口返回当天抓拍的完整列表。收到响应后再安排下一次请求，避免旧响应覆盖新数据。
@@ -11,11 +12,10 @@ export function startFeed(url: string, api: DisplayApi) {
     const timeout = window.setTimeout(() => pending.abort(), 8000)
     try {
       const endpoint = new URL(url, window.location.href)
-      // 两个入口请求相同的预警数据。
       const response = await fetch(endpoint, { cache: 'no-store', signal: pending.signal })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       const body = await response.json()
-      if (body?.screen != null && body.screen !== api.screen) throw new Error('响应屏别与当前大屏不一致')
+      if (!acceptsTarget(body?.screen)) throw new Error('响应中的目标设备不匹配')
       const rows: unknown = Array.isArray(body) ? body : body?.events
       if (!Array.isArray(rows)) throw new Error('预期为抓拍记录数组')
       // 历史数据必须包含拍摄时间，不能用本次请求时间冒充。

@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import type { Alert, ScreenId } from './alerts.ts'
+import { displayId, type Alert } from './alerts.ts'
 
 export type DisplayStorage = Pick<Storage, 'getItem' | 'setItem'>
 export interface DisplayCounts {
@@ -11,8 +11,8 @@ const validCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
 // 只保存当日已展示的 ID 和各日次数。图片、地点和模拟事件不落盘。
-export function createDisplayLog(startDay: number, screen: ScreenId, storage?: DisplayStorage) {
-  const key = 'xingou.outdoor.shown.v1.' + screen
+export function createDisplayLog(startDay: number, storage?: DisplayStorage) {
+  const key = 'xingou.outdoor.shown.v1.' + displayId
   let day = startDay
   const ids = new Set<string>()
   const totals: Record<number, number> = {}
